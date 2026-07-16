@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>병원으로 가는 길 - 안전 이동 게임</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.88);
+      --text: #e2e8f0;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --road: #1f2937;
+      --safe: #10b981;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at top, #1e293b, var(--bg));
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      color: var(--text);
+    }
+
+    .wrap {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+
+    .game-shell {
+      position: relative;
+      width: min(94vw, 620px);
+      aspect-ratio: 4 / 5;
+      border-radius: 18px;
+      overflow: hidden;
+      background: linear-gradient(180deg, #111827, #0b1220);
+      box-shadow: 0 18px 50px rgba(0,0,0,.45);
+      border: 1px solid rgba(255,255,255,.08);
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #0f172a;
+    }
+
+    .hud {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 3;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,.08);
+      backdrop-filter: blur(8px);
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-weight: 700;
+      font-size: 14px;
+      box-shadow: 0 8px 22px rgba(0,0,0,.18);
+    }
+
+    .controls {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 14px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      z-index: 3;
+      pointer-events: none;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      pointer-events: auto;
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,.1);
+      background: rgba(15, 23, 42, 0.8);
+      color: white;
+      font-size: 24px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      user-select: none;
+      touch-action: manipulation;
+      box-shadow: 0 10px 24px rgba(0,0,0,.24);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+      background: rgba(16, 185, 129, 0.25);
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(2, 6, 23, 0.45);
+      z-index: 4;
+    }
+
+    .panel {
+      width: min(90%, 420px);
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 20px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(0,0,0,.35);
+      backdrop-filter: blur(10px);
+    }
+
+    .panel h1 {
+      margin: 0 0 10px;
+      font-size: 24px;
+    }
+
+    .panel p {
+      margin: 6px 0;
+      line-height: 1.55;
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+
+    .panel .start {
+      margin-top: 14px;
+      display: inline-block;
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 18px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: white;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .event-log {
+      position: absolute;
+      left: 12px;
+      bottom: 104px;
+      z-index: 3;
+      font-size: 12px;
+      color: #f8fafc;
+      background: rgba(2, 6, 23, 0.72);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      padding: 8px 10px;
+      max-width: 300px;
+      line-height: 1.45;
+    }
+
+    .hidden { display: none; }
+
+    @media (max-width: 520px) {
+      .btn { width: 62px; height: 62px; font-size: 20px; }
+      .panel h1 { font-size: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="game-shell">
+      <canvas id="game"></canvas>
+
+      <div class="hud">
+        <div class="badge">걸음 수: <span id="steps">0</span></div>
+        <div class="badge">안전도: <span id="safety">100</span></div>
+        <div class="badge">상태: <span id="status">출발 대기</span></div>
+      </div>
+
+      <div class="event-log" id="eventLog">이벤트: 대기 중</div>
+
+      <div class="controls" aria-label="모바일 조작">
+        <div class="btn" id="upBtn">▲</div>
+        <div class="btn" id="downBtn">▼</div>
+        <div class="btn" id="leftBtn">◀</div>
+        <div class="btn" id="rightBtn">▶</div>
+      </div>
+
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h1>병원으로 가는 길</h1>
+          <p>노인 분이 병원까지 안전하게 이동하도록 돕는 게임입니다.</p>
+          <p>계단, 공사 구역, 차도, 미끄러운 곳을 피해 안전한 길로 이동하세요.</p>
+          <button class="start" id="startBtn">게임 시작</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const stepsEl = document.getElementById('steps');
+    const safetyEl = document.getElementById('safety');
+    const statusEl = document.getElementById('status');
+    const overlay = document.getElementById('overlay');
+    const startBtn = document.getElementById('startBtn');
+    const eventLog = document.getElementById('eventLog');
+
+    const upBtn = document.getElementById('upBtn');
+    const downBtn = document.getElementById('downBtn');
+    const leftBtn = document.getElementById('leftBtn');
+    const rightBtn = document.getElementById('rightBtn');
+
+    let W = 0, H = 0, cell = 0, cols = 0, rows = 0;
+    let running = false;
+    let finished = false;
+    let steps = 0;
+    let safety = 100;
+    let pathOffset = 0;
+
+    const grid = [];
+    const hazards = [];
+    const aids = [];
+    const person = { c: 1, r: 1 };
+    let hospital = { c: 0, r: 0 };
+
+    const keys = {};
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.floor(rect.width * devicePixelRatio);
+      canvas.height = Math.floor(rect.height * devicePixelRatio);
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+
+      W = rect.width;
+      H = rect.height;
+      cols = 10;
+      rows = 12;
+      cell = Math.floor(Math.min(W / cols, (H - 40) / rows));
+      W = cell * cols;
+      H = cell * rows;
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      canvas.parentElement.style.width = W + 'px';
+      canvas.parentElement.style.height = H + 'px';
+    }
+
+    function logEvent(text) {
+      eventLog.textContent = `이벤트: ${text}`;
+      window.dispatchEvent(new CustomEvent('path-event', { detail: text }));
+    }
+
+    function makeBoard() {
+      grid.length = 0;
+      hazards.length = 0;
+      aids.length = 0;
+
+      for (let r = 0; r < rows; r++) {
+        const row = [];
+        for (let c = 0; c < cols; c++) {
+          row.push({
+            type: 'road',
+            color: '#e2e8f0'
+          });
+        }
+        grid.push(row);
+      }
+
+      hospital = { c: cols - 2, r: rows - 2 };
+      person.c = 1;
+      person.r = 1;
+      steps = 0;
+      safety = 100;
+      pathOffset = 0;
+
+      const hazardTypes = [
+        { type: 'stairs', color: '#f59e0b', text: '계단' },
+        { type: 'construction', color: '#ef4444', text: '공사' },
+        { type: 'slippery', color: '#60a5fa', text: '미끄럼' },
+        { type: 'crosswalk', color: '#a78bfa', text: '차도' }
+      ];
+
+      const aidTypes = [
+        { type: 'handrail', color: '#10b981', text: '손잡이' },
+        { type: 'elevator', color: '#22c55e', text: '엘리베이터' },
+        { type: 'bench', color: '#14b8a6', text: '휴식' }
+      ];
+
+      const fixedHazards = [
+        [2, 1, hazardTypes[0]],
+        [4, 2, hazardTypes[1]],
+        [6, 3, hazardTypes[2]],
+        [7, 6, hazardTypes[3]],
+        [3, 8, hazardTypes[0]],
+        [5, 9, hazardTypes[1]]
+      ];
+
+      const fixedAids = [
+        [1, 3, aidTypes[0]],
+        [8, 2, aidTypes[1]],
+        [2, 7, aidTypes[2]],
+        [6, 10, aidTypes[0]]
+      ];
+
+      fixedHazards.forEach(([c, r, info]) => {
+        hazards.push({ c, r, ...info });
+      });
+      fixedAids.forEach(([c, r, info]) => {
+        aids.push({ c, r, ...info });
+      });
+
+      statusEl.textContent = '이동 시작';
+      logEvent('병원까지 안전 경로 생성');
+    }
+
+    function drawMap() {
+      ctx.clearRect(0, 0, W, H);
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = c * cell;
+          const y = r * cell;
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#dbeafe' : '#e0f2fe';
+          ctx.fillRect(x, y, cell, cell);
+        }
+      }
+
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(person.c * cell + 3, person.r * cell + 3, cell - 6, cell - 6);
+
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(hospital.c * cell + 3, hospital.r * cell + 3, cell - 6, cell - 6);
+
+      hazards.forEach(h => drawZone(h.c, h.r, h.color, h.text));
+      aids.forEach(a => drawAid(a.c, a.r, a.color, a.text));
+
+      drawPerson(person.c, person.r);
+
+      ctx.strokeStyle = 'rgba(15,23,42,0.25)';
+      ctx.lineWidth = 1;
+      for (let c = 0; c <= cols; c++) {
+        ctx.beginPath();
+        ctx.moveTo(c * cell, 0);
+        ctx.lineTo(c * cell, rows * cell);
+        ctx.stroke();
+      }
+      for (let r = 0; r <= rows; r++) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * cell);
+        ctx.lineTo(cols * cell, r * cell);
+        ctx.stroke();
+      }
+    }
+
+    function drawPerson(c, r) {
+      const x = c * cell + cell / 2;
+      const y = r * cell + cell / 2;
+      ctx.beginPath();
+      ctx.arc(x, y, cell * 0.24, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#fff1f2';
+      ctx.stroke();
+    }
+
+    function drawZone(c, r, color, text) {
+      const x = c * cell;
+      const y = r * cell;
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 3, y + 3, cell - 6, cell - 6);
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${Math.max(12, cell * 0.22)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + cell / 2, y + cell / 2);
+    }
+
+    function drawAid(c, r, color, text) {
+      const x = c * cell;
+      const y = r * cell;
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 4, y + 4, cell - 8, cell - 8);
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${Math.max(11, cell * 0.18)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + cell / 2, y + cell / 2);
+    }
+
+    function move(dc, dr) {
+      if (!running || finished) return;
+      const nc = person.c + dc;
+      const nr = person.r + dr;
+      if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) return;
+
+      person.c = nc;
+      person.r = nr;
+      steps++;
+      pathOffset++;
+
+      const hitHazard = hazards.find(h => h.c === person.c && h.r === person.r);
+      const hitAid = aids.find(a => a.c === person.c && a.r === person.r);
+
+      if (hitHazard) {
+        safety -= 15;
+        logEvent(`${hitHazard.text}를 만났습니다. 안전도 감소`);
+        if (hitHazard.type === 'stairs') {
+          steps += 1;
+        }
+        if (hitHazard.type === 'slippery') {
+          const backC = Math.max(0, person.c - 1);
+          person.c = backC;
+        }
+        if (hitHazard.type === 'crosswalk') {
+          safety -= 10;
+        }
+      }
+
+      if (hitAid) {
+        safety += 10;
+        if (hitAid.type === 'elevator') {
+          person.r = Math.min(rows - 1, person.r + 1);
+        }
+        logEvent(`${hitAid.text} 도움을 받았습니다`);
+      }
+
+      safety = Math.max(0, Math.min(100, safety));
+
+      stepsEl.textContent = steps;
+      safetyEl.textContent = safety;
+      statusEl.textContent = `이동 중 - ${person.c}, ${person.r}`;
+
+      if (person.c === hospital.c && person.r === hospital.r) {
+        finished = true;
+        running = false;
+        overlay.classList.remove('hidden');
+        overlay.querySelector('h1').textContent = '병원 도착!';
+        overlay.querySelector('p').textContent = `걸음 수: ${steps} / 안전도: ${safety}`;
+        overlay.querySelectorAll('p')[1].textContent = '안전한 길을 선택해 병원에 도착했습니다.';
+        startBtn.textContent = '다시 시작';
+        statusEl.textContent = '도착 성공';
+        logEvent('병원 도착 성공');
+      }
+
+      if (safety <= 0) {
+        finished = true;
+        running = false;
+        overlay.classList.remove('hidden');
+        overlay.querySelector('h1').textContent = '도움이 필요해요';
+        overlay.querySelector('p').textContent = '안전도가 0이 되었습니다.';
+        overlay.querySelectorAll('p')[1].textContent = '더 안전한 길을 다시 골라보세요.';
+        startBtn.textContent = '다시 시작';
+        statusEl.textContent = '실패';
+        logEvent('안전도 0');
+      }
+    }
+
+    function update() {
+      drawMap();
+      requestAnimationFrame(update);
+    }
+
+    function startGame() {
+      overlay.classList.add('hidden');
+      overlay.querySelector('h1').textContent = '병원으로 가는 길';
+      overlay.querySelector('p').textContent = '노인 분이 병원까지 안전하게 이동하도록 돕는 게임입니다.';
+      overlay.querySelectorAll('p')[1].textContent = '계단, 공사 구역, 차도, 미끄러운 곳을 피해 안전한 길로 이동하세요.';
+      startBtn.textContent = '게임 시작';
+      makeBoard();
+      running = true;
+      finished = false;
+      statusEl.textContent = '이동 시작';
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') move(0, -1);
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') move(0, 1);
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') move(-1, 0);
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') move(1, 0);
+      if (e.key === 'Enter' && (!running || finished)) startGame();
+    });
+
+    function bindTap(btn, dc, dr) {
+      btn.addEventListener('click', () => move(dc, dr));
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); move(dc, dr); }, { passive: false });
+    }
+
+    bindTap(upBtn, 0, -1);
+    bindTap(downBtn, 0, 1);
+    bindTap(leftBtn, -1, 0);
+    bindTap(rightBtn, 1, 0);
+
+    startBtn.addEventListener('click', startGame);
+    window.addEventListener('resize', resize);
+
+    resize();
+    makeBoard();
+    update();
+  </script>
+</body>
+</html>
